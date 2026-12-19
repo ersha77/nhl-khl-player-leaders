@@ -176,6 +176,12 @@ def write_reports(coverage, comparisons, rankings, countries):
 <a href="https://moneypuck.com/data.htm">MoneyPuck.com</a> (игровые показатели) и
 <a href="https://www.wikidata.org/">Wikidata</a> (место рождения).</p>
 <p>Сравнение по современной стране места рождения. Опубликовано сравнений: {published} из {len(comparisons)}.</p></article>"""
+    body += """<article><h2>Карьерный рекорд Александра Овечкина</h2>
+<p>Овечкин — <a href="https://records.nhl.com/records/skater-records/goals/most-goals-career">рекордсмен НХЛ
+по голам в регулярных чемпионатах</a>. По <a href="https://www.nhl.com/player/alex-ovechkin-8471214">профилю НХЛ</a>
+у него было <strong>929 голов</strong> к концу сезона 2025/26. Из них <strong>877</strong> — в двадцати
+регулярных сезонах 2006/07–2025/26, ещё <strong>52</strong> — в дебютном сезоне 2005/06.
+Это отдельная справка по официальной статистике НХЛ, вне рейтингов MoneyPuck ниже.</p></article>"""
     leaders = [row for row in rankings if row["slice"] == "all" and row["rank"] == 1]
     if leaders:
         body += "<h2>Лидеры среди всех полевых игроков</h2>" + table(("Группа", "Метрика", "Рейтинг", "Игрок", "Результат"),

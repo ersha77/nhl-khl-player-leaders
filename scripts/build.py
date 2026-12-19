@@ -7,7 +7,7 @@ from fractions import Fraction
 from hashlib import sha1
 from html import escape
 
-from sources import ROOT, YEARS, load_countries, load_stats
+from sources import ROOT, YEARS, load_countries, load_study_stats
 
 SLICES = {"all": "Все полевые", "forwards": "Нападающие", "defense": "Защитники"}
 METRICS = {"goals": "Голы", "assists": "Передачи", "points": "Очки"}
@@ -65,9 +65,11 @@ def build():
     blob = sha1(f"blob {len(plan)}\0".encode() + plan).hexdigest()
     if "**Вердикт: `APPROVED`.**" not in review or f"`{blob}`" not in review:
         raise ValueError("Current PLAN.md must have an independent APPROVED review")
-    stats, manifest = load_stats()
+    stats, crosswalk, manifest = load_study_stats()
     countries = load_countries({player for _, player in stats})
     PROCESSED.mkdir(parents=True, exist_ok=True)
+    csv_output("databank_ids.csv", ("databank_id", "nhl_id", "person", "evidence"),
+               [crosswalk[player] for player in sorted(crosswalk)])
     csv_output("birth_countries.csv", ("player_id", "person", "place", "country", "country_name"),
                [countries[player] for player in sorted(countries)])
     (PROCESSED / "sources.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
@@ -164,16 +166,17 @@ def build():
     csv_output("comparisons.csv", tuple(comparisons[0]), comparisons)
     csv_output("countries.csv", ("slice", "country", "players", "games", "goals", "assists", "points",
                                 "goals_per_game", "assists_per_game", "points_per_game", "small"), country_rows)
-    write_reports(coverage_rows, comparisons, public_rankings, country_rows)
+    write_reports(coverage_rows, comparisons, public_rankings, country_rows, manifest)
     print(f"{len(stats)} строк игрок × сезон, {sum(cleared.values())}/3 срезов прошли проверку покрытия, "
           f"{sum(row['status'] == 'ok' for row in comparisons)}/18 сравнений прошли проверки.")
 
 
-def write_reports(coverage, comparisons, rankings, countries):
+def write_reports(coverage, comparisons, rankings, countries, manifest):
     title = "Игроки из России и других стран в НХЛ"
     published = sum(row["status"] == "ok" for row in comparisons)
-    body = f"""<article><p>Десять регулярных сезонов: 2016/17–2025/26. Источники:
-<a href="https://moneypuck.com/data.htm">MoneyPuck.com</a> (игровые показатели) и
+    body = f"""<article><p>Двадцать регулярных сезонов: 2006/07–2025/26. Источники:
+<a href="https://github.com/rippinrobr/hockey-databank">Hockey Databank</a> (2006/07–2007/08),
+<a href="https://moneypuck.com/data.htm">MoneyPuck.com</a> (2008/09–2025/26) и
 <a href="https://www.wikidata.org/">Wikidata</a> (место рождения).</p>
 <p>Сравнение по современной стране места рождения. Опубликовано сравнений: {published} из {len(comparisons)}.</p></article>"""
     body += """<article><h2>Карьерный рекорд Александра Овечкина</h2>
@@ -181,7 +184,7 @@ def write_reports(coverage, comparisons, rankings, countries):
 по голам в регулярных чемпионатах</a>. По <a href="https://www.nhl.com/player/alex-ovechkin-8471214">профилю НХЛ</a>
 у него было <strong>929 голов</strong> к концу сезона 2025/26. Из них <strong>877</strong> — в двадцати
 регулярных сезонах 2006/07–2025/26, ещё <strong>52</strong> — в дебютном сезоне 2005/06.
-Это отдельная справка по официальной статистике НХЛ, вне рейтингов MoneyPuck ниже.</p></article>"""
+Карьерный итог приведён для справки; рейтинг ниже ограничен выбранными сезонами.</p></article>"""
     leaders = [row for row in rankings if row["slice"] == "all" and row["rank"] == 1]
     if leaders:
         body += "<h2>Лидеры среди всех полевых игроков</h2>" + table(("Группа", "Метрика", "Рейтинг", "Игрок", "Результат"),
@@ -234,9 +237,23 @@ def write_reports(coverage, comparisons, rankings, countries):
 <h2>Ограничения</h2><p>Страна рождения не измеряет гражданство, национальность или спортивное
 представительство. Игроки с неизвестной страной исключены из обеих групп. Проверяем минимум 98% игроков
 и 99% матчей по каждому сезону и позиции, а также возможность попадания неизвестных в топ.</p>
-<p>Вселенная исследования — полевые игроки в опубликованных сезонных файлах MoneyPuck.
-В 2016/17 и 2021/22 в них на одного игрока меньше, чем в контрольном счётчике NHL Stats;
-покрытие страны рассчитано относительно файлов MoneyPuck.</p>"""
+<p>В исследовании учтены полевые игроки в опубликованных сезонных файлах двух источников.
+Для первых двух сезонов использован Hockey Databank: 858 и 852 игрока, как в контрольных
+данных НХЛ. В 2016/17 и 2021/22 в файлах MoneyPuck на одного игрока меньше, чем в контрольном
+счётчике NHL Stats. Сезон Овечкина 2016/17 <a href="../data/stat_corrections.csv">сверен и исправлен</a>
+по официальному профилю: 33 гола вместо 32.</p>"""
+    body += f"""<p>В контрольном сезоне 2008/09 сравнили {manifest['overlap_2008_players']} сопоставленных игроков:
+у {manifest['overlap_2008_stat_differences']} различается хотя бы один из четырёх показателей
+(матчи, голы, передачи, очки). В трёх точечных проверках НХЛ подтвердила значения Databank:
+<a href="https://www.nhl.com/player/pavel-datsyuk-8467514">Дацюк</a> — 81 матч и 65 передач против 80 и 64 у MoneyPuck,
+<a href="https://www.nhl.com/player/brent-burns-8470613">Бёрнс</a> — 59 матчей против 60,
+<a href="https://www.nhl.com/player/daniel-alfredsson-8460621">Альфредссон</a> — 24 гола против 25.
+Для 2008/09 по плану использован MoneyPuck; такие расхождения могут менять близкие места.
+Покрытие страны считается относительно выбранных сезонных файлов.</p>
+<article lang="en"><p>The information used herein was obtained free of charge from and is
+copyrighted by the Hockey Databank project. For more information about the
+Hockey Databank project please visit
+<a href="http://sports.groups.yahoo.com/group/hockey-databank">http://sports.groups.yahoo.com/group/hockey-databank</a>.</p></article>"""
     body += table(("Сезон", "Срез", "Игроки со страной", "Матчи со страной", "Порог"),
         ((f"{r['season']}/{(r['season'] + 1) % 100:02}", SLICES[r["slice"]],
           f"{r['known_players']}/{r['players']}", f"{r['known_games']}/{r['games']}",

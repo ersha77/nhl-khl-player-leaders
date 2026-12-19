@@ -6,6 +6,7 @@ from collections import defaultdict
 from fractions import Fraction
 from hashlib import sha1
 from html import escape
+from string import Template
 
 from sources import ROOT, YEARS, load_countries, load_study_stats
 
@@ -39,18 +40,8 @@ def top(records):
 
 
 def page(title, body):
-    return f"""<!doctype html>
-<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{escape(title)}</title>
-<style>
-body{{font:16px/1.5 system-ui,sans-serif;color:#17283d;background:#eff4f8;margin:0}}
-main{{max-width:1100px;padding:24px 18px;margin:auto}}
-h1,h2,h3{{line-height:1.2}} article,details{{background:white;padding:16px;margin:12px 0;border:1px solid #d4e0ea;border-radius:8px}}
-summary{{cursor:pointer;font-weight:650}} .scroll{{overflow:auto}}
-table{{border-collapse:collapse;width:100%}} th,td{{text-align:left;border-bottom:1px solid #d4e0ea;padding:5px 10px}}
-a{{color:#07568d}} .notice{{border-left:4px solid #a45017;padding-left:12px}} meter{{width:10rem;max-width:100%}}
-</style><main><h1>{escape(title)}</h1>{body}</main></html>
-"""
+    template = ROOT / ".opencode/skills/html-report/template.html"
+    return Template(template.read_text(encoding="utf-8")).substitute(title=escape(title), body=body)
 
 
 def table(headers, rows):
@@ -174,7 +165,18 @@ def build():
 def write_reports(coverage, comparisons, rankings, countries, manifest):
     title = "Игроки из России и других стран в НХЛ"
     published = sum(row["status"] == "ok" for row in comparisons)
-    body = f"""<article><p>Двадцать регулярных сезонов: 2006/07–2025/26. Источники:
+    leaders = [row for row in rankings if row["slice"] == "all" and row["rank"] == 1]
+    goal_leaders = [row for row in leaders if row["metric"] == "goals" and row["mode"] == "total"]
+    body = ""
+    if goal_leaders:
+        leader = max(goal_leaders, key=lambda row: row["total"])
+        body = f"""<article class="hero"><p>НХЛ · 20 регулярных сезонов · 2006/07–2025/26</p>
+<h2>{escape(leader["player"])}: {leader["total"]} голов</h2><p>Первое место по голам среди игроков
+с известной страной рождения за выбранный период.</p></article>"""
+    body += """<nav aria-label="Разделы отчёта"><a href="#all">Все полевые</a>
+<a href="#forwards">Нападающие</a><a href="#defense">Защитники</a>
+<a href="#method">Как считали</a><a href="harness.html">Как устроена сборка</a></nav>"""
+    body += f"""<article><p>Двадцать регулярных сезонов: 2006/07–2025/26. Источники:
 <a href="https://github.com/rippinrobr/hockey-databank">Hockey Databank</a> (2006/07–2007/08),
 <a href="https://moneypuck.com/data.htm">MoneyPuck.com</a> (2008/09–2025/26) и
 <a href="https://www.wikidata.org/">Wikidata</a> (место рождения).</p>
@@ -185,7 +187,13 @@ def write_reports(coverage, comparisons, rankings, countries, manifest):
 у него было <strong>929 голов</strong> к концу сезона 2025/26. Из них <strong>877</strong> — в двадцати
 регулярных сезонах 2006/07–2025/26, ещё <strong>52</strong> — в дебютном сезоне 2005/06.
 Карьерный итог приведён для справки; рейтинг ниже ограничен выбранными сезонами.</p></article>"""
-    leaders = [row for row in rankings if row["slice"] == "all" and row["rank"] == 1]
+    if len({row["group"] for row in goal_leaders}) == len(GROUPS):
+        maximum = max(row["total"] for row in goal_leaders)
+        body += "<article><h2>Лучшие снайперы по группам</h2>"
+        for row in goal_leaders:
+            label = f'{GROUPS[row["group"]]} · {row["player"]}'
+            body += f'<label class="bar"><span>{escape(label)}</span><meter value="{row["total"]}" max="{maximum}"></meter><span>{row["total"]}</span></label>'
+        body += "</article>"
     if leaders:
         body += "<h2>Лидеры среди всех полевых игроков</h2>" + table(("Группа", "Метрика", "Рейтинг", "Игрок", "Результат"),
             ((GROUPS[r["group"]], METRICS[r["metric"]], "По сумме" if r["mode"] == "total" else "За матч",
@@ -203,7 +211,7 @@ def write_reports(coverage, comparisons, rankings, countries, manifest):
                             f'{overlap} из {total}</label><br>')
         body += "<article><h2>Кто остался в топе при переходе к темпу</h2><p>Общие игроки как доля топа по сумме.</p>" + "".join(bars) + "</article>"
     for role, role_name in SLICES.items():
-        body += f"<h2>{role_name}</h2>"
+        body += f'<h2 id="{role}">{role_name}</h2>'
         for comparison in (row for row in comparisons if row["slice"] == role):
             group, metric = comparison["group"], comparison["metric"]
             label = f"{GROUPS[group]} · {METRICS[metric]}"
@@ -228,7 +236,17 @@ def write_reports(coverage, comparisons, rankings, countries, manifest):
                 ((r["country"], r["players"], r["games"], r["goals"], r["assists"], r["points"],
                   f'{r["goals_per_game"]:.3f}', f'{r["assists_per_game"]:.3f}',
                   f'{r["points_per_game"]:.3f}', "Да" if r["small"] else "") for r in selected)) + "</details>"
-    body += """<h2>Как считали</h2><p>Суммировали сезонные итоги игроков. Темп — сумма показателя,
+    source_dates = []
+    for label, url, files in (
+        ("Hockey Databank", "https://github.com/rippinrobr/hockey-databank", manifest["databank_files"]),
+        ("MoneyPuck", "https://moneypuck.com/data.htm", manifest["moneypuck"]),
+    ):
+        dates = sorted({row["snapshot_date_utc"] for row in files})
+        period = dates[0] if len(dates) == 1 else f"{dates[0]} — {dates[-1]}"
+        source_dates.append(f'<li><a href="{url}">{label}</a>: {period} (UTC).</li>')
+    body += '<h2 id="method">Как считали</h2><p>Даты выгрузки игровых данных:</p><ul>' + "".join(source_dates)
+    body += """</ul><p>Адреса файлов, даты и контрольные суммы есть в <a href="../data/processed/sources.json">манифесте</a>.
+Суммировали сезонные итоги игроков. Темп — сумма показателя,
 делённая на сумму матчей. В индивидуальные топы по темпу входят игроки с не менее чем 200 матчами в срезе.
 Равенства на границе топ-10 включены. Средний показатель страны взвешен по матчам.
 Малая группа — меньше 20 игроков или 500 матчей игроков. Одна недостающая страна рождения сверена
@@ -261,15 +279,19 @@ Hockey Databank project please visit
     reports = ROOT / "reports"
     reports.mkdir(exist_ok=True)
     (reports / "report.html").write_text(page(title, body), encoding="utf-8")
-    harness = """<article><p>OpenCode → план исследования → независимое ревью → сборка → проверка публикации.</p></article>"""
-    harness += table(("Компонент", "Роль"), (
-        ("AGENTS.md", "Правила проекта и запрет полного сбора до независимого одобрения."),
-        ("opencode.json", "Запуск работы основным агентом build."),
-        ("plan-reviewer", "Отдельное ревью источников, методики и порогов покрытия; результат в PLAN_REVIEW.md."),
-        ("html-report", "Инструкции сборки HTML и проверки рейтингов и покрытия перед публикацией."),
-        ("Python и HTTP", "Локальный кэш, проверка исходников, расчёты и генерация отчётов одной командой."),
+    harness = """<article class="hero"><h2>От вопроса до воспроизводимого отчёта</h2>
+<p>Пользователь → OpenCode и модель → AGENTS.md и PLAN.md → plan-reviewer и html-report →
+scripts/ → data/ → reports/.</p><p><a href="report.html">К результатам исследования</a></p></article>"""
+    harness += "<h2>Компоненты проекта</h2>" + table(("Компонент", "Тип", "Где настроен", "Что делает", "Зачем", "Права и ограничения"), (
+        ("build", "Основной агент", "opencode.json", "Ведёт работу в OpenCode", "Координирует этапы проекта", "Отдельные права и модель проектом не заданы; действуют настройки среды."),
+        ("AGENTS.md", "Правила", "AGENTS.md", "Останавливает сбор до APPROVED", "Отделяет проверки источника от полной выгрузки", "Инструкции, не системные права."),
+        ("plan-reviewer", "Субагент", ".opencode/agents/plan-reviewer.md", "Проверяет план и источники точечными запросами", "Независимый вердикт в PLAN_REVIEW.md", "По инструкции не делает полный сбор; отдельные tool permissions не заданы."),
+        ("html-report", "Скилл", ".opencode/skills/html-report/SKILL.md и template.html", "Задаёт сборку и проверку HTML", "Один шаблон для обоих отчётов", "Скилл не выдаёт дополнительных прав."),
+        ("Python и HTTP", "Сборка", "scripts/build.py и scripts/sources.py", "Получает публичные CSV, соединяет справочники, считает рейтинги", "Пересборка одной командой", "Чтение публичных источников и запись файлов в data/ и reports/; токены не нужны."),
     ))
-    harness += "<p>Проект не подключает отдельный MCP: данные получены стандартными HTTP-запросами из скрипта.</p>"
+    harness += """<h2>Что не подключено</h2><p>Отдельный MCP не нужен: Python получает файлы по HTTP.
+Нет пользовательских команд OpenCode: сборка запускается одной командой из README.
+У проекта нет закреплённой модели; используется выбранная в OpenCode.</p>"""
     (reports / "harness.html").write_text(page("Как устроена работа с агентом", harness), encoding="utf-8")
 
 

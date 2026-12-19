@@ -1,11 +1,44 @@
 <!doctype html>
-<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Как устроена работа с агентом</title>
 <style>
-body{font:16px/1.5 system-ui,sans-serif;color:#17283d;background:#eff4f8;margin:0}
-main{max-width:1100px;padding:24px 18px;margin:auto}
-h1,h2,h3{line-height:1.2} article,details{background:white;padding:16px;margin:12px 0;border:1px solid #d4e0ea;border-radius:8px}
-summary{cursor:pointer;font-weight:650} .scroll{overflow:auto}
-table{border-collapse:collapse;width:100%} th,td{text-align:left;border-bottom:1px solid #d4e0ea;padding:5px 10px}
-a{color:#07568d} .notice{border-left:4px solid #a45017;padding-left:12px} meter{width:10rem;max-width:100%}
-</style><main><h1>Как устроена работа с агентом</h1><article><p>OpenCode → план исследования → независимое ревью → сборка → проверка публикации.</p></article><div class="scroll"><table><thead><tr><th scope="col">Компонент</th><th scope="col">Роль</th></tr></thead><tbody><tr><td>AGENTS.md</td><td>Правила проекта и запрет полного сбора до независимого одобрения.</td></tr><tr><td>opencode.json</td><td>Запуск работы основным агентом build.</td></tr><tr><td>plan-reviewer</td><td>Отдельное ревью источников, методики и порогов покрытия; результат в PLAN_REVIEW.md.</td></tr><tr><td>html-report</td><td>Инструкции сборки HTML и проверки рейтингов и покрытия перед публикацией.</td></tr><tr><td>Python и HTTP</td><td>Локальный кэш, проверка исходников, расчёты и генерация отчётов одной командой.</td></tr></tbody></table></div><p>Проект не подключает отдельный MCP: данные получены стандартными HTTP-запросами из скрипта.</p></main></html>
+:root { color-scheme: light; --ink: #17283d; --muted: #42566d; --line: #d4e0ea; --accent: #07568d; }
+body { font: 16px/1.5 system-ui, sans-serif; color: var(--ink); background: #eff4f8; margin: 0; }
+main { max-width: 1080px; padding: 28px 18px 64px; margin: auto; }
+h1, h2, h3 { line-height: 1.2; }
+h1 { font-size: clamp(2rem, 5vw, 3rem); margin: 10px 0 18px; }
+h2 { margin-top: 2rem; }
+article, details { background: white; padding: 16px; margin: 12px 0; border: 1px solid var(--line); border-radius: 8px; }
+article h2:first-child { margin-top: 0; }
+.hero { background: #102a44; color: white; padding: clamp(18px, 4vw, 32px); }
+.hero h2 { font-size: clamp(1.5rem, 4vw, 2.25rem); }
+.hero p { max-width: 70ch; }
+.hero a { color: #bce6ff; }
+nav { display: flex; flex-wrap: wrap; gap: 8px 18px; padding: 8px 0; }
+summary { cursor: pointer; font-weight: 650; }
+.scroll { overflow: auto; }
+table { border-collapse: collapse; width: 100%; background: white; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; border-bottom: 1px solid var(--line); padding: 6px 10px; vertical-align: top; }
+th { background: #e7eff7; }
+a { color: var(--accent); }
+.notice { border-left: 4px solid #a45017; padding-left: 12px; }
+.flow { color: var(--muted); font-weight: 650; }
+.bar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(110px, 1fr) 5em; align-items: center; gap: 12px; margin: 8px 0; }
+meter { width: 100%; }
+@media (max-width: 460px) { .bar { grid-template-columns: minmax(0, 1fr) 62px 3em; gap: 6px; } }
+</style>
+</head>
+<body>
+<main>
+<h1>Как устроена работа с агентом</h1>
+<article class="hero"><h2>От вопроса до воспроизводимого отчёта</h2>
+<p>Пользователь → OpenCode и модель → AGENTS.md и PLAN.md → plan-reviewer и html-report →
+scripts/ → data/ → reports/.</p><p><a href="report.html">К результатам исследования</a></p></article><h2>Компоненты проекта</h2><div class="scroll"><table><thead><tr><th scope="col">Компонент</th><th scope="col">Тип</th><th scope="col">Где настроен</th><th scope="col">Что делает</th><th scope="col">Зачем</th><th scope="col">Права и ограничения</th></tr></thead><tbody><tr><td>build</td><td>Основной агент</td><td>opencode.json</td><td>Ведёт работу в OpenCode</td><td>Координирует этапы проекта</td><td>Отдельные права и модель проектом не заданы; действуют настройки среды.</td></tr><tr><td>AGENTS.md</td><td>Правила</td><td>AGENTS.md</td><td>Останавливает сбор до APPROVED</td><td>Отделяет проверки источника от полной выгрузки</td><td>Инструкции, не системные права.</td></tr><tr><td>plan-reviewer</td><td>Субагент</td><td>.opencode/agents/plan-reviewer.md</td><td>Проверяет план и источники точечными запросами</td><td>Независимый вердикт в PLAN_REVIEW.md</td><td>По инструкции не делает полный сбор; отдельные tool permissions не заданы.</td></tr><tr><td>html-report</td><td>Скилл</td><td>.opencode/skills/html-report/SKILL.md и template.html</td><td>Задаёт сборку и проверку HTML</td><td>Один шаблон для обоих отчётов</td><td>Скилл не выдаёт дополнительных прав.</td></tr><tr><td>Python и HTTP</td><td>Сборка</td><td>scripts/build.py и scripts/sources.py</td><td>Получает публичные CSV, соединяет справочники, считает рейтинги</td><td>Пересборка одной командой</td><td>Чтение публичных источников и запись файлов в data/ и reports/; токены не нужны.</td></tr></tbody></table></div><h2>Что не подключено</h2><p>Отдельный MCP не нужен: Python получает файлы по HTTP.
+Нет пользовательских команд OpenCode: сборка запускается одной командой из README.
+У проекта нет закреплённой модели; используется выбранная в OpenCode.</p>
+</main>
+</body>
+</html>

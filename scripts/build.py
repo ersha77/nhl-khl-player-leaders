@@ -209,7 +209,10 @@ def write_reports(coverage, comparisons, rankings, countries, manifest):
             if total:
                 bars.append(f'<label>{escape(label)} <meter value="{overlap}" max="{total}">{overlap}/{total}</meter> '
                             f'{overlap} из {total}</label><br>')
-        body += "<article><h2>Кто остался в топе при переходе к темпу</h2><p>Общие игроки как доля топа по сумме.</p>" + "".join(bars) + "</article>"
+        body += ("<article><h2>Сколько игроков попали в оба топа: по сумме и за матч</h2>"
+                 "<p>Например, «6 из 10» означает, что шесть игроков из топа по сумме за 20 сезонов "
+                 "попали и в топ по этому же показателю за матч. В рейтинг за матч входят игроки "
+                 "с минимум 200 матчами в своём срезе.</p>" + "".join(bars) + "</article>")
     for role, role_name in SLICES.items():
         body += f'<h2 id="{role}">{role_name}</h2>'
         for comparison in (row for row in comparisons if row["slice"] == role):

@@ -3,6 +3,7 @@
 import csv
 import json
 from collections import defaultdict
+from dataclasses import dataclass
 from fractions import Fraction
 from hashlib import sha1
 from html import escape
@@ -15,6 +16,18 @@ METRICS = {"goals": "Голы", "assists": "Передачи", "points": "Очк
 GROUPS = {"ru": "Россия", "other": "Все остальные страны"}
 RUSSIA = "Q159"
 PROCESSED = ROOT / "data/processed"
+
+
+@dataclass(frozen=True)
+class PlayerLink:
+    name: str
+    player_id: str
+
+    def html(self):
+        if not self.player_id.isdecimal():
+            raise ValueError(f"Invalid NHL player ID: {self.player_id}")
+        return (f'<a href="https://www.nhl.com/player/{self.player_id}" target="_blank" '
+                f'rel="noopener noreferrer">{escape(self.name)}</a>')
 
 
 def slices(position):
@@ -48,7 +61,7 @@ def table(headers, rows, highlighted_rows=()):
     heading = "".join(f'<th scope="col">{escape(str(value))}</th>' for value in headers)
     body = []
     for index, row in enumerate(rows):
-        cells = [f"<td>{escape(str(value))}</td>" for value in row]
+        cells = [f"<td>{value.html() if isinstance(value, PlayerLink) else escape(str(value))}</td>" for value in row]
         if index in highlighted_rows:
             cells[-1] = f'<td class="best-result"><strong>{escape(str(row[-1]))}</strong> <span>Лидер</span></td>'
         body.append("<tr>" + "".join(cells) + "</tr>")
@@ -153,11 +166,11 @@ def build():
                                 rank = index
                             previous = value
                             public_rankings.append(dict(slice=role, group=group, metric=metric, mode=mode,
-                                rank=rank, player=names[player], country=countries[player]["country_name"],
+                                rank=rank, player_id=player, player=names[player], country=countries[player]["country_name"],
                                 games=values[0], total=values[column], per_game=round(values[column]/values[0], 6)))
                 comparisons.append(result)
 
-    csv_output("rankings.csv", ("slice", "group", "metric", "mode", "rank", "player", "country",
+    csv_output("rankings.csv", ("slice", "group", "metric", "mode", "rank", "player_id", "player", "country",
                                "games", "total", "per_game"), public_rankings)
     csv_output("comparisons.csv", tuple(comparisons[0]), comparisons)
     csv_output("countries.csv", ("slice", "country", "players", "games", "goals", "assists", "points",
@@ -214,7 +227,7 @@ def write_reports(coverage, comparisons, rankings, countries, manifest):
                  "<p>Цветом отмечен лучший результат из двух групп по каждой метрике: отдельно по сумме и за матч.</p>")
         body += table(("Группа", "Метрика", "Рейтинг", "Игрок", "Результат"),
             ((GROUPS[r["group"]], METRICS[r["metric"]], "По сумме" if r["mode"] == "total" else "За матч",
-              r["player"], r["total"] if r["mode"] == "total" else f'{r["per_game"]:.3f}') for r in leaders),
+              PlayerLink(r["player"], r["player_id"]), r["total"] if r["mode"] == "total" else f'{r["per_game"]:.3f}') for r in leaders),
             highlighted_rows=highlighted)
     if published:
         bars = []
@@ -247,7 +260,7 @@ def write_reports(coverage, comparisons, rankings, countries, manifest):
                         selected = (row for row in rankings if (row["slice"], row["group"], row["metric"], row["mode"])
                                     == (role, group, metric, mode))
                         body += table(("Место", "Игрок", "Страна рождения", "Матчи", "Сумма", "За матч"),
-                            ((r["rank"], r["player"], r["country"], r["games"], r["total"], f'{r["per_game"]:.3f}') for r in selected))
+                            ((r["rank"], PlayerLink(r["player"], r["player_id"]), r["country"], r["games"], r["total"], f'{r["per_game"]:.3f}') for r in selected))
                     else:
                         text = ("Порог покрытия страны не пройден." if comparison["status"] == "coverage"
                                 else "Игрок с неизвестной страной может изменить топ.")

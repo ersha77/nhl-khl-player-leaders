@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Как устроена работа с агентом</title>
+<style>
+body{font:16px/1.5 system-ui,sans-serif;color:#17283d;background:#eff4f8;margin:0}
+main{max-width:1100px;padding:24px 18px;margin:auto}
+h1,h2,h3{line-height:1.2} article,details{background:white;padding:16px;margin:12px 0;border:1px solid #d4e0ea;border-radius:8px}
+summary{cursor:pointer;font-weight:650} .scroll{overflow:auto}
+table{border-collapse:collapse;width:100%} th,td{text-align:left;border-bottom:1px solid #d4e0ea;padding:5px 10px}
+a{color:#07568d} .notice{border-left:4px solid #a45017;padding-left:12px} meter{width:10rem;max-width:100%}
+</style><main><h1>Как устроена работа с агентом</h1><article><p>OpenCode → план исследования → независимое ревью → сборка → проверка публикации.</p></article><div class="scroll"><table><thead><tr><th scope="col">Компонент</th><th scope="col">Роль</th></tr></thead><tbody><tr><td>AGENTS.md</td><td>Правила проекта и запрет полного сбора до независимого одобрения.</td></tr><tr><td>opencode.json</td><td>Запуск работы основным агентом build.</td></tr><tr><td>plan-reviewer</td><td>Отдельное ревью источников, методики и порогов покрытия; результат в PLAN_REVIEW.md.</td></tr><tr><td>html-report</td><td>Инструкции сборки HTML и проверки рейтингов и покрытия перед публикацией.</td></tr><tr><td>Python и HTTP</td><td>Локальный кэш, проверка исходников, расчёты и генерация отчётов одной командой.</td></tr></tbody></table></div><p>Проект не подключает отдельный MCP: данные получены стандартными HTTP-запросами из скрипта.</p></main></html>

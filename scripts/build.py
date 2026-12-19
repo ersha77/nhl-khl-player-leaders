@@ -1,0 +1,254 @@
+"""Build the public research outputs from local MoneyPuck and Wikidata data."""
+
+import csv
+import json
+from collections import defaultdict
+from fractions import Fraction
+from hashlib import sha1
+from html import escape
+
+from sources import ROOT, YEARS, load_countries, load_stats
+
+SLICES = {"all": "Все полевые", "forwards": "Нападающие", "defense": "Защитники"}
+METRICS = {"goals": "Голы", "assists": "Передачи", "points": "Очки"}
+GROUPS = {"ru": "Россия", "other": "Все остальные страны"}
+RUSSIA = "Q159"
+PROCESSED = ROOT / "data/processed"
+
+
+def slices(position):
+    if position in {"C", "L", "R", "LW", "RW", "F"}:
+        return "all", "forwards"
+    if position == "D":
+        return "all", "defense"
+    if position == "G":
+        raise ValueError("Unexpected goalie in skater source")
+    return ("all",)
+
+
+def csv_output(name, fields, rows):
+    with (PROCESSED / name).open("w", encoding="utf-8", newline="") as file:
+        writer = csv.DictWriter(file, fieldnames=fields, lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def top(records):
+    ordered = sorted(records, key=lambda row: (-row[0], row[1]))
+    return [row for row in ordered if len(ordered) <= 10 or row[0] >= ordered[9][0]]
+
+
+def page(title, body):
+    return f"""<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{escape(title)}</title>
+<style>
+body{{font:16px/1.5 system-ui,sans-serif;color:#17283d;background:#eff4f8;margin:0}}
+main{{max-width:1100px;padding:24px 18px;margin:auto}}
+h1,h2,h3{{line-height:1.2}} article,details{{background:white;padding:16px;margin:12px 0;border:1px solid #d4e0ea;border-radius:8px}}
+summary{{cursor:pointer;font-weight:650}} .scroll{{overflow:auto}}
+table{{border-collapse:collapse;width:100%}} th,td{{text-align:left;border-bottom:1px solid #d4e0ea;padding:5px 10px}}
+a{{color:#07568d}} .notice{{border-left:4px solid #a45017;padding-left:12px}} meter{{width:10rem;max-width:100%}}
+</style><main><h1>{escape(title)}</h1>{body}</main></html>
+"""
+
+
+def table(headers, rows):
+    heading = "".join(f'<th scope="col">{escape(str(value))}</th>' for value in headers)
+    body = "".join("<tr>" + "".join(f"<td>{escape(str(v))}</td>" for v in row) + "</tr>" for row in rows)
+    return f'<div class="scroll"><table><thead><tr>{heading}</tr></thead><tbody>{body}</tbody></table></div>'
+
+
+def build():
+    review = (ROOT / "PLAN_REVIEW.md").read_text()
+    plan = (ROOT / "PLAN.md").read_bytes()
+    blob = sha1(f"blob {len(plan)}\0".encode() + plan).hexdigest()
+    if "**Вердикт: `APPROVED`.**" not in review or f"`{blob}`" not in review:
+        raise ValueError("Current PLAN.md must have an independent APPROVED review")
+    stats, manifest = load_stats()
+    countries = load_countries({player for _, player in stats})
+    PROCESSED.mkdir(parents=True, exist_ok=True)
+    csv_output("birth_countries.csv", ("player_id", "person", "place", "country", "country_name"),
+               [countries[player] for player in sorted(countries)])
+    (PROCESSED / "sources.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
+    with (ROOT / "data/birth_country_corrections.csv").open(encoding="utf-8", newline="") as file:
+        for row in csv.DictReader(file):
+            player = countries[row["player_id"]]
+            if player["country"] and player["country"] != row["country"]:
+                raise ValueError(f"Country correction conflicts with Wikidata: {row['player_id']}")
+            player.update(country=row["country"], country_name=row["country_name"])
+
+    coverage = defaultdict(lambda: [0, 0, 0, 0])
+    totals = defaultdict(lambda: [0, 0, 0, 0])
+    names = {}
+    for (year, player), (name, position, games, goals, assists, points) in sorted(stats.items()):
+        names[player] = name
+        known = bool(countries[player]["country"])
+        for role in slices(position):
+            for column, value in enumerate((1, int(known), games, games if known else 0)):
+                coverage[year, role][column] += value
+            for column, value in enumerate((games, goals, assists, points)):
+                totals[role, player][column] += value
+
+    coverage_rows = []
+    cleared = dict.fromkeys(SLICES, True)
+    for year in YEARS:
+        for role in SLICES:
+            players, known, games, known_games = coverage[year, role]
+            passed = players > 0 and games > 0 and known * 100 >= 98 * players and known_games * 100 >= 99 * games
+            cleared[role] &= passed
+            coverage_rows.append(dict(season=year, slice=role, players=players, known_players=known,
+                                      games=games, known_games=known_games, passed=passed))
+    csv_output("coverage.csv", tuple(coverage_rows[0]), coverage_rows)
+
+    public_rankings = []
+    comparisons = []
+    country_rows = []
+    for role in SLICES:
+        by_country = defaultdict(lambda: [0, 0, 0, 0, 0])
+        by_group = defaultdict(list)
+        for (player_role, player), values in totals.items():
+            if player_role != role:
+                continue
+            country = countries[player]["country"]
+            group = "ru" if country == RUSSIA else "other" if country else "unknown"
+            by_group[group].append((player, values))
+            if country:
+                for column, value in enumerate((1, *values)):
+                    by_country[country][column] += value
+        if cleared[role]:
+            country_labels = {row["country"]: row["country_name"] for row in countries.values()}
+            for country, (players, games, goals, assists, points) in by_country.items():
+                country_rows.append(dict(slice=role, country=country_labels[country], players=players,
+                    games=games, goals=goals, assists=assists, points=points,
+                    goals_per_game=round(goals/games, 6), assists_per_game=round(assists/games, 6),
+                    points_per_game=round(points/games, 6), small=players < 20 or games < 500))
+        for group in GROUPS:
+            for column, metric in enumerate(METRICS, 1):
+                result = dict(slice=role, group=group, metric=metric, status="ok", overlap="", total_size="", rate_size="")
+                rankings = {}
+                for mode in ("total", "rate"):
+                    candidates = [
+                        (Fraction(values[column], values[0] if mode == "rate" else 1), player, values)
+                        for player, values in by_group[group]
+                        if mode == "total" or values[0] >= 200
+                    ]
+                    unknown = [
+                        Fraction(values[column], values[0] if mode == "rate" else 1)
+                        for _, values in by_group["unknown"]
+                        if mode == "total" or values[0] >= 200
+                    ]
+                    ranked = top(candidates)
+                    if unknown and (len(ranked) < 10 or max(unknown) >= ranked[9][0]):
+                        result["status"] = "unknown_top"
+                    rankings[mode] = ranked
+                if not cleared[role]:
+                    result["status"] = "coverage"
+                if result["status"] == "ok":
+                    result["total_size"] = len(rankings["total"])
+                    result["rate_size"] = len(rankings["rate"])
+                    result["overlap"] = len({row[1] for row in rankings["total"]} & {row[1] for row in rankings["rate"]})
+                    for mode, ranked in rankings.items():
+                        previous = None
+                        for index, (value, player, values) in enumerate(ranked, 1):
+                            if value != previous:
+                                rank = index
+                            previous = value
+                            public_rankings.append(dict(slice=role, group=group, metric=metric, mode=mode,
+                                rank=rank, player=names[player], country=countries[player]["country_name"],
+                                games=values[0], total=values[column], per_game=round(values[column]/values[0], 6)))
+                comparisons.append(result)
+
+    csv_output("rankings.csv", ("slice", "group", "metric", "mode", "rank", "player", "country",
+                               "games", "total", "per_game"), public_rankings)
+    csv_output("comparisons.csv", tuple(comparisons[0]), comparisons)
+    csv_output("countries.csv", ("slice", "country", "players", "games", "goals", "assists", "points",
+                                "goals_per_game", "assists_per_game", "points_per_game", "small"), country_rows)
+    write_reports(coverage_rows, comparisons, public_rankings, country_rows)
+    print(f"{len(stats)} строк игрок × сезон, {sum(cleared.values())}/3 срезов прошли проверку покрытия, "
+          f"{sum(row['status'] == 'ok' for row in comparisons)}/18 сравнений прошли проверки.")
+
+
+def write_reports(coverage, comparisons, rankings, countries):
+    title = "Игроки из России и других стран в НХЛ"
+    published = sum(row["status"] == "ok" for row in comparisons)
+    body = f"""<article><p>Десять регулярных сезонов: 2016/17–2025/26. Источники:
+<a href="https://moneypuck.com/data.htm">MoneyPuck.com</a> (игровые показатели) и
+<a href="https://www.wikidata.org/">Wikidata</a> (место рождения).</p>
+<p>Сравнение по современной стране места рождения. Опубликовано сравнений: {published} из {len(comparisons)}.</p></article>"""
+    leaders = [row for row in rankings if row["slice"] == "all" and row["rank"] == 1]
+    if leaders:
+        body += "<h2>Лидеры среди всех полевых игроков</h2>" + table(("Группа", "Метрика", "Рейтинг", "Игрок", "Результат"),
+            ((GROUPS[r["group"]], METRICS[r["metric"]], "По сумме" if r["mode"] == "total" else "За матч",
+              r["player"], r["total"] if r["mode"] == "total" else f'{r["per_game"]:.3f}') for r in leaders))
+    if published:
+        bars = []
+        for row in comparisons:
+            if row["status"] != "ok":
+                continue
+            label = f'{SLICES[row["slice"]]} · {GROUPS[row["group"]]} · {METRICS[row["metric"]]}'
+            total = row["total_size"]
+            overlap = row["overlap"]
+            if total:
+                bars.append(f'<label>{escape(label)} <meter value="{overlap}" max="{total}">{overlap}/{total}</meter> '
+                            f'{overlap} из {total}</label><br>')
+        body += "<article><h2>Кто остался в топе при переходе к темпу</h2><p>Общие игроки как доля топа по сумме.</p>" + "".join(bars) + "</article>"
+    for role, role_name in SLICES.items():
+        body += f"<h2>{role_name}</h2>"
+        for comparison in (row for row in comparisons if row["slice"] == role):
+            group, metric = comparison["group"], comparison["metric"]
+            label = f"{GROUPS[group]} · {METRICS[metric]}"
+            body += f"<details><summary>{label}</summary>"
+            if comparison["status"] != "ok":
+                text = ("Порог покрытия страны не пройден." if comparison["status"] == "coverage"
+                        else "Игрок с неизвестной страной может изменить топ.")
+                body += f'<p class="notice">{text}</p></details>'
+                continue
+            overlap = comparison["overlap"]
+            body += f'<p>Общих игроков: {overlap} ({comparison["total_size"]} и {comparison["rate_size"]} мест с учётом равных).</p>'
+            for mode, heading in (("total", "По сумме"), ("rate", "За матч")):
+                selected = (row for row in rankings if (row["slice"], row["group"], row["metric"], row["mode"])
+                            == (role, group, metric, mode))
+                body += f"<h3>{heading}</h3>" + table(("Место", "Игрок", "Страна рождения", "Матчи", "Сумма", "За матч"),
+                    ((r["rank"], r["player"], r["country"], r["games"], r["total"], f'{r["per_game"]:.3f}') for r in selected))
+            body += "</details>"
+        selected = sorted((row for row in countries if row["slice"] == role), key=lambda row: (-row["points"], row["country"]))
+        if selected:
+            body += "<details><summary>Сравнение отдельных стран</summary>" + table(
+                ("Страна рождения", "Игроки", "Матчи", "Голы", "Передачи", "Очки", "Голы / матч", "Передачи / матч", "Очки / матч", "Малая группа"),
+                ((r["country"], r["players"], r["games"], r["goals"], r["assists"], r["points"],
+                  f'{r["goals_per_game"]:.3f}', f'{r["assists_per_game"]:.3f}',
+                  f'{r["points_per_game"]:.3f}', "Да" if r["small"] else "") for r in selected)) + "</details>"
+    body += """<h2>Как считали</h2><p>Суммировали сезонные итоги игроков. Темп — сумма показателя,
+делённая на сумму матчей. В индивидуальные топы по темпу входят игроки с не менее чем 200 матчами в срезе.
+Равенства на границе топ-10 включены. Средний показатель страны взвешен по матчам.
+Малая группа — меньше 20 игроков или 500 матчей игроков. Одна недостающая страна рождения сверена
+по <a href="https://www.nhl.com/player/justin-holl-8475718">официальному профилю Джастина Холла</a>;
+источник правки указан в <a href="../data/birth_country_corrections.csv">справочнике</a>.</p>
+<h2>Ограничения</h2><p>Страна рождения не измеряет гражданство, национальность или спортивное
+представительство. Игроки с неизвестной страной исключены из обеих групп. Проверяем минимум 98% игроков
+и 99% матчей по каждому сезону и позиции, а также возможность попадания неизвестных в топ.</p>
+<p>Вселенная исследования — полевые игроки в опубликованных сезонных файлах MoneyPuck.
+В 2016/17 и 2021/22 в них на одного игрока меньше, чем в контрольном счётчике NHL Stats;
+покрытие страны рассчитано относительно файлов MoneyPuck.</p>"""
+    body += table(("Сезон", "Срез", "Игроки со страной", "Матчи со страной", "Порог"),
+        ((f"{r['season']}/{(r['season'] + 1) % 100:02}", SLICES[r["slice"]],
+          f"{r['known_players']}/{r['players']}", f"{r['known_games']}/{r['games']}",
+          "Да" if r["passed"] else "Нет") for r in coverage))
+    reports = ROOT / "reports"
+    reports.mkdir(exist_ok=True)
+    (reports / "report.html").write_text(page(title, body), encoding="utf-8")
+    harness = """<article><p>OpenCode → план исследования → независимое ревью → сборка → проверка публикации.</p></article>"""
+    harness += table(("Компонент", "Роль"), (
+        ("AGENTS.md", "Правила проекта и запрет полного сбора до независимого одобрения."),
+        ("opencode.json", "Запуск работы основным агентом build."),
+        ("plan-reviewer", "Отдельное ревью источников, методики и порогов покрытия; результат в PLAN_REVIEW.md."),
+        ("html-report", "Инструкции сборки HTML и проверки рейтингов и покрытия перед публикацией."),
+        ("Python и HTTP", "Локальный кэш, проверка исходников, расчёты и генерация отчётов одной командой."),
+    ))
+    harness += "<p>Проект не подключает отдельный MCP: данные получены стандартными HTTP-запросами из скрипта.</p>"
+    (reports / "harness.html").write_text(page("Как устроена работа с агентом", harness), encoding="utf-8")
+
+
+if __name__ == "__main__":
+    build()

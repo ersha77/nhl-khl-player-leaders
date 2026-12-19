@@ -1,0 +1,72 @@
+[
+  {
+    "season": 2016,
+    "url": "https://moneypuck.com/moneypuck/playerData/seasonSummary/2016/regular/skaters.csv",
+    "skaters": 887,
+    "sha256": "38901c59729932065307d9c56eae5ffefd743d5674e03d1a1f99bf5905199e47",
+    "snapshot_date_utc": "2026-12-19"
+  },
+  {
+    "season": 2017,
+    "url": "https://moneypuck.com/moneypuck/playerData/seasonSummary/2017/regular/skaters.csv",
+    "skaters": 890,
+    "sha256": "de2b115d4d16305fca20e6058e4c93a2fefe23e9938ae9ea8b24d57113b0480b",
+    "snapshot_date_utc": "2026-12-19"
+  },
+  {
+    "season": 2018,
+    "url": "https://moneypuck.com/moneypuck/playerData/seasonSummary/2018/regular/skaters.csv",
+    "skaters": 906,
+    "sha256": "87f59c37d6717b50af228232580b14953e44727afd553565f08be0281baf3d90",
+    "snapshot_date_utc": "2026-12-19"
+  },
+  {
+    "season": 2019,
+    "url": "https://moneypuck.com/moneypuck/playerData/seasonSummary/2019/regular/skaters.csv",
+    "skaters": 883,
+    "sha256": "f8bfb0078a1f2b9e58defbf0c316dedfc62be9d2a07e007e9b51a90b89c36f11",
+    "snapshot_date_utc": "2026-12-19"
+  },
+  {
+    "season": 2020,
+    "url": "https://moneypuck.com/moneypuck/playerData/seasonSummary/2020/regular/skaters.csv",
+    "skaters": 913,
+    "sha256": "001a2758f28126f75d9d48285aa5da2185ae3e5691f2f6b088a06210959df2c5",
+    "snapshot_date_utc": "2026-12-19"
+  },
+  {
+    "season": 2021,
+    "url": "https://moneypuck.com/moneypuck/playerData/seasonSummary/2021/regular/skaters.csv",
+    "skaters": 1003,
+    "sha256": "8e839a6bbb42b5c58409a300108f87d35ac4fd87ee41361b1dc8acaefd09f51f",
+    "snapshot_date_utc": "2026-12-19"
+  },
+  {
+    "season": 2022,
+    "url": "https://moneypuck.com/moneypuck/playerData/seasonSummary/2022/regular/skaters.csv",
+    "skaters": 951,
+    "sha256": "59a1a409d17ba24018a6b7063299f222b55ac9068221c083b4d5e24ee7bf14c3",
+    "snapshot_date_utc": "2026-12-19"
+  },
+  {
+    "season": 2023,
+    "url": "https://moneypuck.com/moneypuck/playerData/seasonSummary/2023/regular/skaters.csv",
+    "skaters": 924,
+    "sha256": "ee8d191d3633064c1f4f76d64c76e04f8a8e555528a4b49caa6d0ecb8bac9299",
+    "snapshot_date_utc": "2026-12-19"
+  },
+  {
+    "season": 2024,
+    "url": "https://moneypuck.com/moneypuck/playerData/seasonSummary/2024/regular/skaters.csv",
+    "skaters": 920,
+    "sha256": "467260ae6b411621fc3e736ed005588f75dd4470610416626584f2878a463fd4",
+    "snapshot_date_utc": "2026-12-19"
+  },
+  {
+    "season": 2025,
+    "url": "https://moneypuck.com/moneypuck/playerData/seasonSummary/2025/regular/skaters.csv",
+    "skaters": 940,
+    "sha256": "9a7e1f1a2f6bc8bc2bf10c5ba32947b47c4b26d5397287e4b30e9d662c4966e4",
+    "snapshot_date_utc": "2026-12-19"
+  }
+]

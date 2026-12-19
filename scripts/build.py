@@ -165,7 +165,8 @@ def build():
 def write_reports(coverage, comparisons, rankings, countries, manifest):
     title = "Игроки из России и других стран в НХЛ"
     published = sum(row["status"] == "ok" for row in comparisons)
-    leaders = [row for row in rankings if row["slice"] == "all" and row["rank"] == 1]
+    leaders = sorted((row for row in rankings if row["slice"] == "all" and row["rank"] == 1),
+                     key=lambda row: (tuple(METRICS).index(row["metric"]), row["mode"] != "total", row["group"] != "ru"))
     goal_leaders = [row for row in leaders if row["metric"] == "goals" and row["mode"] == "total"]
     body = ""
     if goal_leaders:
@@ -200,7 +201,8 @@ def write_reports(coverage, comparisons, rankings, countries, manifest):
               r["player"], r["total"] if r["mode"] == "total" else f'{r["per_game"]:.3f}') for r in leaders))
     if published:
         bars = []
-        for row in comparisons:
+        for row in sorted(comparisons, key=lambda row: (tuple(SLICES).index(row["slice"]),
+                          tuple(METRICS).index(row["metric"]), row["group"] != "ru")):
             if row["status"] != "ok":
                 continue
             label = f'{SLICES[row["slice"]]} · {GROUPS[row["group"]]} · {METRICS[row["metric"]]}'
@@ -215,22 +217,26 @@ def write_reports(coverage, comparisons, rankings, countries, manifest):
                  "с минимум 200 матчами в своём срезе.</p>" + "".join(bars) + "</article>")
     for role, role_name in SLICES.items():
         body += f'<h2 id="{role}">{role_name}</h2>'
-        for comparison in (row for row in comparisons if row["slice"] == role):
-            group, metric = comparison["group"], comparison["metric"]
-            label = f"{GROUPS[group]} · {METRICS[metric]}"
-            body += f"<details><summary>{label}</summary>"
-            if comparison["status"] != "ok":
-                text = ("Порог покрытия страны не пройден." if comparison["status"] == "coverage"
-                        else "Игрок с неизвестной страной может изменить топ.")
-                body += f'<p class="notice">{text}</p></details>'
-                continue
-            overlap = comparison["overlap"]
-            body += f'<p>Общих игроков: {overlap} ({comparison["total_size"]} и {comparison["rate_size"]} мест с учётом равных).</p>'
+        for metric, metric_name in METRICS.items():
+            by_group = {row["group"]: row for row in comparisons if (row["slice"], row["metric"]) == (role, metric)}
+            opened = " open" if (role, metric) == ("all", "goals") else ""
+            body += f"<details{opened}><summary>{metric_name} · Россия и остальные страны</summary>"
             for mode, heading in (("total", "По сумме"), ("rate", "За матч")):
-                selected = (row for row in rankings if (row["slice"], row["group"], row["metric"], row["mode"])
-                            == (role, group, metric, mode))
-                body += f"<h3>{heading}</h3>" + table(("Место", "Игрок", "Страна рождения", "Матчи", "Сумма", "За матч"),
-                    ((r["rank"], r["player"], r["country"], r["games"], r["total"], f'{r["per_game"]:.3f}') for r in selected))
+                body += f'<h3>{heading}</h3><div class="comparison">'
+                for group, group_name in GROUPS.items():
+                    comparison = by_group[group]
+                    body += f"<section><h4>{group_name}</h4>"
+                    if comparison["status"] == "ok":
+                        selected = (row for row in rankings if (row["slice"], row["group"], row["metric"], row["mode"])
+                                    == (role, group, metric, mode))
+                        body += table(("Место", "Игрок", "Страна рождения", "Матчи", "Сумма", "За матч"),
+                            ((r["rank"], r["player"], r["country"], r["games"], r["total"], f'{r["per_game"]:.3f}') for r in selected))
+                    else:
+                        text = ("Порог покрытия страны не пройден." if comparison["status"] == "coverage"
+                                else "Игрок с неизвестной страной может изменить топ.")
+                        body += f'<p class="notice">{text}</p>'
+                    body += "</section>"
+                body += "</div>"
             body += "</details>"
         selected = sorted((row for row in countries if row["slice"] == role), key=lambda row: (-row["points"], row["country"]))
         if selected:

@@ -28,6 +28,10 @@ a { color: var(--accent); }
 .flow { color: var(--muted); font-weight: 650; }
 .bar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(110px, 1fr) 5em; align-items: center; gap: 12px; margin: 8px 0; }
 meter { width: 100%; }
+.comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.comparison h4 { margin: 0 0 8px; }
+.comparison th, .comparison td { padding: 5px 6px; font-size: 0.9rem; }
+@media (max-width: 780px) { .comparison { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 460px) { .bar { grid-template-columns: minmax(0, 1fr) 62px 3em; gap: 6px; } }
 </style>
 </head>

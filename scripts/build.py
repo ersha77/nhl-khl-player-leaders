@@ -44,10 +44,15 @@ def page(title, body):
     return Template(template.read_text(encoding="utf-8")).substitute(title=escape(title), body=body)
 
 
-def table(headers, rows):
+def table(headers, rows, highlighted_rows=()):
     heading = "".join(f'<th scope="col">{escape(str(value))}</th>' for value in headers)
-    body = "".join("<tr>" + "".join(f"<td>{escape(str(v))}</td>" for v in row) + "</tr>" for row in rows)
-    return f'<div class="scroll"><table><thead><tr>{heading}</tr></thead><tbody>{body}</tbody></table></div>'
+    body = []
+    for index, row in enumerate(rows):
+        cells = [f"<td>{escape(str(value))}</td>" for value in row]
+        if index in highlighted_rows:
+            cells[-1] = f'<td class="best-result"><strong>{escape(str(row[-1]))}</strong> <span>Лидер</span></td>'
+        body.append("<tr>" + "".join(cells) + "</tr>")
+    return f'<div class="scroll"><table><thead><tr>{heading}</tr></thead><tbody>{"".join(body)}</tbody></table></div>'
 
 
 def build():
@@ -196,9 +201,21 @@ def write_reports(coverage, comparisons, rankings, countries, manifest):
             body += f'<label class="bar"><span>{escape(label)}</span><meter value="{row["total"]}" max="{maximum}"></meter><span>{row["total"]}</span></label>'
         body += "</article>"
     if leaders:
-        body += "<h2>Лидеры среди всех полевых игроков</h2>" + table(("Группа", "Метрика", "Рейтинг", "Игрок", "Результат"),
+        results = defaultdict(list)
+        for index, row in enumerate(leaders):
+            value = Fraction(row["total"], row["games"] if row["mode"] == "rate" else 1)
+            results[row["metric"], row["mode"]].append((index, row["group"], value))
+        highlighted = set()
+        for entries in results.values():
+            if len({group for _, group, _ in entries}) == len(GROUPS):
+                best = max(value for _, _, value in entries)
+                highlighted.update(index for index, _, value in entries if value == best)
+        body += ("<h2>Лидеры среди всех полевых игроков</h2>"
+                 "<p>Цветом отмечен лучший результат из двух групп по каждой метрике: отдельно по сумме и за матч.</p>")
+        body += table(("Группа", "Метрика", "Рейтинг", "Игрок", "Результат"),
             ((GROUPS[r["group"]], METRICS[r["metric"]], "По сумме" if r["mode"] == "total" else "За матч",
-              r["player"], r["total"] if r["mode"] == "total" else f'{r["per_game"]:.3f}') for r in leaders))
+              r["player"], r["total"] if r["mode"] == "total" else f'{r["per_game"]:.3f}') for r in leaders),
+            highlighted_rows=highlighted)
     if published:
         bars = []
         for row in sorted(comparisons, key=lambda row: (tuple(SLICES).index(row["slice"]),
